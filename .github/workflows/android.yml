@@ -21,68 +21,76 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '12266719'
+          accept-android-sdk-licenses: 'false'
+          packages: ''
 
-      - name: Check and Prepare Project
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses || true
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract app files
+        run: |
+          unzip -o app.zip -d .
+
+          if [ -d app/app ]; then
+            cp -r app/app/. app/
+            rm -rf app/app
+          fi
+
+      - name: Check project files
         run: |
           set -e
 
           echo "Checking MusicEditor project..."
+
+          echo "Root directory:"
           ls -la
 
-          if [ -f app.zip ]; then
-            echo "Found app.zip"
-
-            mkdir -p extracted_app
-            unzip -o app.zip -d extracted_app
-
-            echo "ZIP contents:"
-            find extracted_app -maxdepth 5 -type f
-
-            if [ -f extracted_app/app/build.gradle.kts ]; then
-              cp -a extracted_app/app/. app/
-            elif [ -f extracted_app/build.gradle.kts ]; then
-              cp -a extracted_app/. app/
-            elif [ -f extracted_app/app/app/build.gradle.kts ]; then
-              cp -a extracted_app/app/app/. app/
-            else
-              echo "ERROR: Could not locate app module in ZIP"
-              exit 1
-            fi
-          fi
+          echo "App directory:"
+          ls -la app
 
           echo "Checking required files..."
 
           test -f settings.gradle.kts
           test -f build.gradle.kts
           test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+          test -d app/src/main/assets
 
-          echo "Checking source files..."
+          echo "Checking source files:"
           find app/src -type f
 
-          echo "Project check completed!"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Grant Execute Permission
-        run: chmod +x gradlew 2>/dev/null || true
+          echo "Project files verified successfully!"
 
       - name: Build APK
         run: |
-          if [ -f gradlew ]; then
-            ./gradlew --no-daemon --max-workers=2 assembleDebug
-          else
-            gradle --no-daemon --max-workers=2 assembleDebug
-          fi
+          gradle --no-daemon --max-workers=2 assembleDebug
 
       - name: Verify APK
         run: |
-          echo "Searching for APK..."
-          find app/build/outputs/apk -type f -name "*.apk"
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
 
-          test -f app/build/outputs/apk/debug/app-debug.apk
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: APK file not found!"
+            exit 1
+          fi
 
-      - name: Upload MusicEditor APK
+          echo "MusicEditor APK generated successfully!"
+          ls -lh "$APK_PATH"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MusicEditor-APK
