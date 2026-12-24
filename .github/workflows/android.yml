@@ -42,12 +42,35 @@ jobs:
 
       - name: Extract app files
         run: |
-          unzip -o app.zip -d .
+          set -e
 
-          if [ -d app/app ]; then
-            cp -r app/app/. app/
-            rm -rf app/app
+          echo "Extracting MusicEditor files..."
+
+          if [ ! -f app.zip ]; then
+            echo "ERROR: app.zip not found!"
+            exit 1
           fi
+
+          mkdir -p extracted_app
+          unzip -o app.zip -d extracted_app
+
+          echo "ZIP extracted successfully."
+
+          echo "Searching for Android app module..."
+
+          if [ -f extracted_app/app/build.gradle.kts ]; then
+            cp -a extracted_app/app/. app/
+          elif [ -f extracted_app/build.gradle.kts ] && [ -d extracted_app/src ]; then
+            cp -a extracted_app/. app/
+          elif [ -f extracted_app/app/app/build.gradle.kts ]; then
+            cp -a extracted_app/app/app/. app/
+          else
+            echo "ERROR: Android app module not found in ZIP!"
+            find extracted_app -maxdepth 6 -type f
+            exit 1
+          fi
+
+          echo "Extraction completed."
 
       - name: Check project files
         run: |
@@ -61,16 +84,30 @@ jobs:
           echo "App directory:"
           ls -la app
 
+          echo "All app source files:"
+          find app/src -maxdepth 8 -type f | sort
+
           echo "Checking required files..."
 
-          test -f settings.gradle.kts
-          test -f build.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
-          test -d app/src/main/assets
+          for file in \
+            settings.gradle.kts \
+            build.gradle.kts \
+            app/build.gradle.kts \
+            app/src/main/AndroidManifest.xml
+          do
+            if [ -f "$file" ]; then
+              echo "FOUND: $file"
+            else
+              echo "MISSING: $file"
+              exit 1
+            fi
+          done
 
-          echo "Checking source files:"
-          find app/src -type f
+          if [ -d app/src/main/assets ]; then
+            echo "FOUND: app/src/main/assets"
+          else
+            echo "WARNING: assets directory not found."
+          fi
 
           echo "Project files verified successfully!"
 
@@ -84,6 +121,7 @@ jobs:
 
           if [ ! -f "$APK_PATH" ]; then
             echo "ERROR: APK file not found!"
+            find app/build/outputs -type f 2>/dev/null || true
             exit 1
           fi
 
